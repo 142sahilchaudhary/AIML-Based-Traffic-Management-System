@@ -49,11 +49,30 @@
     }
   }
 
+  function getCsrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+  }
+
   async function apiFetch(url, options = {}) {
+    const isFormData = options.body instanceof FormData;
+    const method = (options.method || "GET").toUpperCase();
+    const headers = isFormData ? {} : { "Content-Type": "application/json" };
+    if (options.headers) {
+      Object.assign(headers, options.headers);
+    }
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+      const csrfToken = getCsrfToken();
+      if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
+    }
     const res = await fetch(url, {
-      headers: options.body instanceof FormData ? {} : { "Content-Type": "application/json" },
+      credentials: "same-origin",
       ...options,
+      headers,
     });
+    if (res.status === 401 && url !== "/api/health") {
+      window.location.href = "/login?next=" + encodeURIComponent(window.location.pathname);
+      return { ok: false, status: 401, data: { ok: false, error: "Authentication required." } };
+    }
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok && data.ok !== false, status: res.status, data };
   }
@@ -320,13 +339,13 @@
   // ------------------------------------------------------------------
   async function loadHealth() {
     const { data } = await apiFetch("/api/health");
-    const dbOk = !!data.database?.connected;
+    const dbOk = !!data.database_connected;
     const dbDot = $("dbDot");
     dbDot.className = `status-dot ${dbOk ? "ok" : "err"}`;
-    $("dbStatusText").textContent = dbOk ? `MongoDB: ${data.database.database}` : "MongoDB: Not connected";
-    if (data.ai_model) {
-      $("topAiText").textContent = data.ai_model.status_label;
-      $("topAiPill").className = `status-pill ${data.ai_model.loaded ? "pill-live" : "pill-error"}`;
+    $("dbStatusText").textContent = dbOk ? "MongoDB: Connected" : "MongoDB: Not connected";
+    if (typeof data.ai_model_ready === "boolean") {
+      $("topAiText").textContent = data.ai_model_ready ? "AI MODEL READY" : "AI MODEL NOT READY";
+      $("topAiPill").className = `status-pill ${data.ai_model_ready ? "pill-live" : "pill-error"}`;
     }
   }
 

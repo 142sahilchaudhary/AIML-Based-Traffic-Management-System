@@ -30,6 +30,7 @@ from config import Config
 from database import get_collection
 from database import is_connected as db_is_connected
 from database.models import USERS, build_user_doc, utc_now
+from security import rotate_csrf_token
 
 logger = logging.getLogger(__name__)
 
@@ -56,13 +57,14 @@ def _common_context() -> dict:
 
 
 def _login_user(user_doc: dict, remember: bool = False) -> None:
-    """Persist minimal user identity and role in Flask session."""
+    """Persist minimal user identity and role in Flask session and rotate CSRF token."""
     session.clear()
     session["user_id"] = str(user_doc["_id"])
     session["user_name"] = user_doc.get("full_name", "Operator")
     session["user_email"] = user_doc.get("email", "")
     session["user_role"] = user_doc.get("role", "operator")
     session.permanent = bool(remember)
+    rotate_csrf_token()
 
 
 def get_current_user() -> dict | None:
@@ -216,8 +218,9 @@ def forgot_password():
     return render_template("forgot_password.html", email=email, submitted=submitted, **_common_context())
 
 
-@auth_bp.route("/logout", methods=["GET", "POST"])
+@auth_bp.route("/logout", methods=["POST"])
 def logout():
     session.clear()
+    rotate_csrf_token()
     flash("You have been signed out successfully.", "info")
     return redirect(url_for("auth.login"))

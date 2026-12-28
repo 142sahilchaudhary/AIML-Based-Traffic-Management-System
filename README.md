@@ -1,109 +1,591 @@
-# AIML-Based Traffic Management System — Vadodara, Gujarat, India
+# 🚦 AIML-Based Traffic Management System
 
-A real-time AI/ML traffic monitoring dashboard, authentication system, and adaptive signal simulation platform built with **Flask**, **Flask-SocketIO**, **YOLOv8n + ByteTrack**, **OpenCV**, and **MongoDB (PyMongo)**.
+### Vadodara Smart Traffic AI — Intelligent Traffic Monitoring & Management
 
-- **URL:** `http://127.0.0.1:5005`
-- **Health Check:** `http://127.0.0.1:5005/api/health`
-- **Port:** `5005` ONLY (port `5000` is intentionally avoided and blocked)
-- **Monitoring Location:** `Vadodara, Gujarat, India`
-- **Database:** MongoDB (`traffic_management_system`) via `pymongo`
+An AI/ML-powered traffic monitoring and management dashboard built using **Python, Flask, Flask-SocketIO, YOLOv8n, ByteTrack, OpenCV, and MongoDB**.
 
-> **Important Scope Notice:** This system measures traffic only inside the field of view (FOV) of its connected camera (or uploaded demo video). It does **not** claim Vadodara-wide live traffic coverage, does **not** control public-road traffic lights, and does **not** perform automatic emergency-vehicle visual/siren recognition.
+The system detects and tracks vehicles from camera feeds or recorded videos, analyzes traffic density, simulates adaptive traffic signals, manages emergency priority requests, and provides analytics with CSV exports.
 
 ---
 
-## Features
+## 🌐 Project Information
 
-1. **Operator Authentication** (`/login`, `/signup`, `/forgot-password`, `/logout`) — Flask sessions, Werkzeug secure password hashing, duplicate email unique index, user roles (`operator` default), and protected dashboard (`/`).
-2. **Dark Navy & Cyan Smart Traffic Dashboard** (Bootstrap 5 + Chart.js + SocketIO)
-3. **Real YOLOv8n + ByteTrack Vehicle Detection** — COCO classes `2` (Car), `3` (Motorcycle), `5` (Bus), `7` (Truck) with persistent tracking IDs and duplicate-free virtual line crossing counts.
-4. **Three Input Modes**:
-   - **Mode A — Built-in MacBook Webcam** (`cv2.VideoCapture` via AVFoundation, default index `0`)
-   - **Mode B — Future IP / CCTV Camera** (`rtsp://`, `rtsps://`, `http://` streams; credentials masked and never exposed to browser)
-   - **Mode C — Recorded Demo Video** (MP4 / AVI / MOV upload, clearly labeled **`RECORDED VIDEO — NOT LIVE CAMERA`**)
-5. **Live MJPEG Video Stream** (`GET /api/camera/stream`) with background worker thread & proper cleanup.
-6. **Traffic Density Analysis** (`LOW`, `MEDIUM`, `HIGH`, `VERY HIGH`) from real vehicle count + bounding-box occupancy.
-7. **4-Direction Adaptive Signal Simulation** (North / South / East / West) with fairness anti-starvation, yellow/all-red clearance, countdown timer, and manual override.
-8. **Manual Emergency Priority Simulation** (Ambulance / Fire Brigade / Police) with MongoDB history.
-9. **MongoDB Persistence** (`traffic_management_system`) with 10 indexed collections (`users`, `camera_sources`, `detection_sessions`, `vehicles`, `traffic_records`, `traffic_density`, `traffic_signals`, `signal_history`, `emergency_alerts`, `system_settings`).
-10. **Analytics & CSV Export** strictly separating live-camera and recorded-video observations.
+| Details | Information |
+|---|---|
+| Project Name | AIML-Based Traffic Management System |
+| Project Type | AI/ML + Full Stack Web Application |
+| Backend | Python, Flask |
+| Frontend | HTML, CSS, JavaScript, Bootstrap 5 |
+| AI Model | YOLOv8n |
+| Object Tracking | ByteTrack |
+| Computer Vision | OpenCV |
+| Real-time Communication | Flask-SocketIO |
+| Database | MongoDB |
+| Database Library | PyMongo |
+| Charts | Chart.js |
+| Development Platform | macOS (Apple Silicon M1) |
+| Monitoring Location | Vadodara, Gujarat, India |
+| Application Port | 5005 |
+
+**Application URL:** http://127.0.0.1:5005
+
+**Health Check:** http://127.0.0.1:5005/api/health
 
 ---
 
-## macOS (Apple Silicon M1) Installation
+## ⚠️ Important Project Scope
 
-### 1. Create & Activate Python Environment
+This project monitors traffic only within the Field of View (FOV) of the connected camera or uploaded recorded video.
+
+- It does not provide Vadodara-wide live traffic monitoring.
+- It does not directly control real public-road traffic signals.
+- Adaptive traffic signals operate as a simulation.
+- Emergency vehicle priority is manually simulated.
+- Automatic emergency vehicle recognition through visual or siren detection is not implemented.
+- Recorded video observations are clearly distinguished from live camera observations.
+
+---
+
+## ✨ Key Features
+
+### 1. Operator Authentication System
+
+A secure authentication system for authorized dashboard access.
+
+- User Registration (Signup)
+- User Login and Logout
+- Forgot Password page
+- Flask session-based authentication
+- Werkzeug password hashing
+- MongoDB user storage
+- Duplicate email prevention using a unique index
+- Operator role by default
+- Protected dashboard routes
+
+### 2. Smart Traffic Dashboard
+
+A modern dark navy and cyan dashboard providing an overview of traffic monitoring activities.
+
+Dashboard information includes:
+
+- Active vehicles in camera frame
+- Total vehicle crossings
+- Cars, motorcycles, buses and trucks
+- AI model status
+- Processing FPS
+- Traffic density
+- Intersection signal simulation
+- Annotated AI video feed
+
+### 3. AI-Based Vehicle Detection
+
+Vehicle detection using the YOLOv8n deep learning model.
+
+Supported COCO vehicle classes:
+
+| COCO Class ID | Vehicle |
+|---|---|
+| 2 | Car |
+| 3 | Motorcycle |
+| 5 | Bus |
+| 7 | Truck |
+
+Features:
+
+- Real-time object detection
+- Bounding box visualization
+- Confidence score display
+- Persistent vehicle tracking IDs
+- ByteTrack-based tracking
+- Virtual line crossing detection
+- Duplicate-free crossing counting
+
+### 4. Multiple Video Input Modes
+
+The system supports three input modes.
+
+**Mode A — Built-in Webcam**
+
+- Uses the MacBook built-in camera.
+- OpenCV VideoCapture integration.
+- AVFoundation backend on macOS.
+- Default camera index: 0.
+
+**Mode B — IP / CCTV Camera**
+
+Supports compatible network streams:
+
+- RTSP
+- RTSPS
+- HTTP video streams
+
+Camera credentials should remain protected on the backend and must not be exposed to the browser.
+
+**Mode C — Recorded Demo Video**
+
+Supports recorded video processing:
+
+- MP4
+- AVI
+- MOV
+
+Recorded videos are explicitly labelled:
+
+`RECORDED VIDEO — NOT LIVE CAMERA`
+
+### 5. Live Video Streaming
+
+- MJPEG video streaming.
+- Flask API endpoint: `/api/camera/stream`
+- Background processing worker.
+- OpenCV frame processing.
+- Proper camera resource cleanup.
+
+### 6. Traffic Density Analysis
+
+Traffic density is calculated using vehicle count and bounding-box occupancy within the camera's field of view.
+
+Supported density levels:
+
+- LOW
+- MEDIUM
+- HIGH
+- VERY HIGH
+
+The system also provides congestion information based on the monitored camera area.
+
+### 7. Adaptive Traffic Signal Simulation
+
+Four-direction intersection signal simulation:
+
+- North
+- South
+- East
+- West
+
+Features:
+
+- Dynamic green-light timing simulation
+- Vehicle-density-based signal decisions
+- Fairness and anti-starvation logic
+- Yellow-light transition
+- All-red clearance phase
+- Countdown timer
+- Manual signal override
+- Signal history storage
+
+**Note:** These signals are simulated and do not control actual public-road traffic lights.
+
+### 8. Emergency Vehicle Priority
+
+Manual emergency priority simulation for:
+
+- Ambulance
+- Fire Brigade
+- Police
+
+Features:
+
+- Emergency vehicle registration
+- Direction selection
+- Priority request management
+- Emergency alert status
+- Active and cleared alert history
+- MongoDB persistence
+
+### 9. MongoDB Database Integration
+
+The application uses MongoDB with PyMongo for persistent data storage.
+
+Database name:
+
+`traffic_management_system`
+
+Collections:
+
+| Collection | Purpose |
+|---|---|
+| users | User authentication and profiles |
+| camera_sources | Camera source configuration |
+| detection_sessions | Detection session history |
+| vehicles | Detected vehicle records |
+| traffic_records | Traffic monitoring records |
+| traffic_density | Traffic density observations |
+| traffic_signals | Current signal states |
+| signal_history | Signal transition history |
+| emergency_alerts | Emergency priority records |
+| system_settings | Application settings |
+
+MongoDB indexes are used where required for efficient querying and data management.
+
+### 10. Analytics & Reports
+
+The Analytics & Reports module provides insights based on stored MongoDB records.
+
+Features:
+
+- Vehicle Category Breakdown
+- Live Camera vs Recorded Video comparison
+- Hourly Traffic Volume
+- Daily Vehicle Count
+- Dataset filters
+- Refresh functionality
+- Separate live and recorded observations
+
+Available dataset filters:
+
+- All Records
+- Live Camera Only
+- Recorded Video Only
+
+### 11. CSV Export
+
+Download traffic monitoring data in CSV format.
+
+Available exports:
+
+- Vehicles CSV
+- Sessions CSV
+- Density CSV
+
+The exported reports are generated from stored application records.
+
+---
+
+## 🛠️ Technology Stack
+
+| Technology | Usage |
+|---|---|
+| Python 3 | Main programming language |
+| Flask | Backend web framework |
+| Flask-SocketIO | Real-time communication |
+| YOLOv8n | Vehicle detection |
+| ByteTrack | Object tracking |
+| OpenCV | Video processing |
+| MongoDB | NoSQL database |
+| PyMongo | MongoDB integration |
+| HTML5 | Web page structure |
+| CSS3 | Dashboard styling |
+| JavaScript | Frontend functionality |
+| Bootstrap 5 | Responsive UI |
+| Chart.js | Analytics charts |
+| Werkzeug | Password hashing and security |
+
+---
+
+## 💻 Installation on macOS (Apple Silicon M1)
+
+### Prerequisites
+
+Install or configure:
+
+- Python 3
+- Homebrew
+- MongoDB Community Server
+- Git
+- VS Code (recommended)
+
+### Step 1: Clone or Open the Project
+
+If using an existing local project:
+
 ```bash
-cd "/Users/sahilkumarchaudhary/Documents/AIML Based Traffic Management System"
+cd "$HOME/Documents/AIML Based Traffic Management System"
+```
+
+### Step 2: Create and Activate Virtual Environment
+
+```bash
 python3 -m venv .venv --system-site-packages
 source .venv/bin/activate
+```
+
+### Step 3: Install Dependencies
+
+```bash
 pip install -r requirements.txt
 ```
 
-### 2. Configure Environment Variables
+### Step 4: Configure Environment Variables
+
+Create the environment configuration file:
+
 ```bash
 cp .env.example .env
 ```
-Default MongoDB settings:
+
+Configure the following settings in `.env`:
+
 ```env
 HOST=127.0.0.1
 PORT=5005
+DEBUG=false
+
+SECRET_KEY=your_strong_random_secret_key
+
 MONGODB_URI=mongodb://127.0.0.1:27017/
 MONGODB_DATABASE=traffic_management_system
 ```
-Set a strong random `SECRET_KEY` in `.env` and never commit `.env` to git.
 
-### 3. Start MongoDB & Initialize Collections / Indexes
+**Security:**
+- Use a strong random secret key.
+- Never upload `.env` to GitHub.
+- Never expose database credentials or passwords.
+
+### Step 5: Start MongoDB
+
 ```bash
 brew services start mongodb-community
-python3 -m database.init_db
 ```
-(`database/init_db.py` creates collections, indexes, and default signal/setting documents idempotently without overwriting existing data.)
 
-### 4. Download YOLOv8n Weights (if not already present)
-Ensure `ai/models/yolov8n.pt` exists:
+Check MongoDB status:
+
 ```bash
-python3 -c "from ultralytics import YOLO; YOLO('ai/models/yolov8n.pt')"
-mv yolov8n.pt ai/models/yolov8n.pt
+brew services list
 ```
+
+Test the MongoDB connection:
+
+```bash
+mongosh --eval "db.adminCommand('ping')"
+```
+
+### Step 6: Initialize Database
+
+```bash
+python -m database.init_db
+```
+
+The initialization process should create the required collections, indexes and default configuration documents without overwriting existing application data.
+
+### Step 7: Verify YOLOv8n Model
+
+Ensure the model file exists:
+
+```text
+ai/models/yolov8n.pt
+```
+
+If the model file is missing, download the official YOLOv8n weights and place them in the required model directory.
 
 ---
 
-## Startup
+## ▶️ Running the Project
+
+### Step 1: Open the Project Directory
+
+```bash
+cd "$HOME/Documents/AIML Based Traffic Management System"
+```
+
+### Step 2: Activate Virtual Environment
 
 ```bash
 source .venv/bin/activate
-python3 app.py
 ```
 
-Open in your browser:
-- Login / Dashboard: `http://127.0.0.1:5005`
-- Health API: `http://127.0.0.1:5005/api/health`
+### Step 3: Start the Application
+
+```bash
+python app.py
+```
+
+### Step 4: Open the Browser
+
+Visit:
+
+**Application:**
+
+http://127.0.0.1:5005
+
+**Health Check:**
+
+http://127.0.0.1:5005/api/health
+
+Log in using your registered operator account.
+
+### Production with Gunicorn and Socket.IO
+
+Install the project dependencies, including the Gunicorn version in `requirements.txt`. Configure the production environment through the deployment platform's secret and environment settings:
+
+- Set `APP_ENV=production`.
+- Provide a stable, randomly generated `SECRET_KEY` with at least 32 characters.
+- Set `SESSION_COOKIE_SECURE=true` and `CSRF_ENABLED=true`.
+- Set `CORS_ALLOWED_ORIGINS` to the explicit HTTPS origin(s) serving the application; do not use `*`.
+- Set `MONGODB_URI` and `MONGODB_DATABASE` for the production MongoDB deployment.
+- Set `PORT` to the port Gunicorn should listen on (5005 if no other port is required).
+
+Run one Gunicorn worker because camera, signal, traffic, and Socket.IO state is held in process memory. The gthread worker uses the existing `async_mode="threading"` Socket.IO implementation and `simple-websocket` dependency. Place a TLS-terminating reverse proxy in front of Gunicorn and expose the application only through that HTTPS endpoint.
+
+From the project directory with the virtual environment activated, start the production process with:
+
+```bash
+gunicorn --worker-class gthread --workers 1 --threads 16 --timeout 120 --graceful-timeout 30 --bind "0.0.0.0:${PORT:-5005}" wsgi:app
+```
+
+Gunicorn imports `wsgi.py` in its worker process; the WSGI module creates the Flask and Socket.IO instances once for that process and registers the app cleanup callback for process exit. Keep one worker unless the application's shared state is moved to a cross-process design.
 
 ---
 
-## Running Tests
+## 🧪 Testing
 
-Ensure local MongoDB is running (tests use an isolated temporary database `traffic_management_system_pytest_*` and drop only that test database afterward):
+Run the test suite from the activated virtual environment:
 
 ```bash
-source .venv/bin/activate
 pytest -v
 ```
 
+Tests should use an isolated test database and must not delete or modify the actual development database.
+
 ---
 
-## Troubleshooting (macOS M1)
+## 🔧 Troubleshooting
 
-- **MongoDB connection failed:**
-  Verify MongoDB is running with `brew services list` and test with `mongosh --eval "db.adminCommand('ping')"`.
-- **Webcam permission denied / black screen:**
-  Open **System Settings → Privacy & Security → Camera** and allow your Terminal / IDE to access the camera.
-- **`AI MODEL NOT READY`:**
-  Verify `ai/models/yolov8n.pt` exists and `YOLO_MODEL_PATH` in `.env` points to it.
-- **Low FPS on MacBook Air M1 CPU:**
-  In Dashboard **Settings**, reduce **YOLO Image Size** to `480` or `320` and increase **Frame Skip** to `3` or `4`.
-- **Port 5005 already in use:**
-  Check with `lsof -i :5005` and stop the old process before restarting.
-- **Legacy MySQL reference:**
-  `database/schema.sql` is preserved untouched solely as historical reference from the pre-migration schema.
+### 1. MongoDB Connection Failed
+
+Check whether MongoDB is running:
+
+```bash
+brew services list
+```
+
+Test the database connection:
+
+```bash
+mongosh --eval "db.adminCommand('ping')"
+```
+
+### 2. Port 5005 Already in Use
+
+Find the process:
+
+```bash
+lsof -nP -iTCP:5005 -sTCP:LISTEN
+```
+
+Stop the old application process if necessary:
+
+```bash
+kill $(lsof -ti :5005)
+```
+
+Restart the application:
+
+```bash
+python app.py
+```
+
+**Important:** The project uses port 5005. Port 5000 is intentionally avoided.
+
+### 3. Webcam Permission Denied
+
+On macOS:
+
+1. Open System Settings.
+2. Select Privacy & Security.
+3. Open Camera.
+4. Allow Terminal or VS Code to access the camera.
+5. Restart the application.
+
+### 4. AI Model Not Ready
+
+Verify that the YOLOv8n model exists:
+
+```bash
+ls -lh ai/models/yolov8n.pt
+```
+
+Check the model path configured in `.env`, if applicable.
+
+### 5. Low FPS on MacBook Air M1
+
+Try these dashboard settings:
+
+- Reduce YOLO image size to 480 or 320.
+- Increase frame skip to 3 or 4.
+- Close unnecessary applications.
+- Use a lower-resolution video input.
+
+### 6. Database Verification
+
+Open MongoDB shell:
+
+```bash
+mongosh
+```
+
+Select the project database:
+
+```javascript
+use traffic_management_system
+```
+
+View available collections:
+
+```javascript
+show collections
+```
+
+Count vehicle records:
+
+```javascript
+db.vehicles.countDocuments({})
+```
+
+Count emergency alerts:
+
+```javascript
+db.emergency_alerts.countDocuments({})
+```
+
+---
+
+## 📊 Project Highlights
+
+- AI-powered vehicle detection using YOLOv8n.
+- Persistent multi-object tracking using ByteTrack.
+- Computer vision-based traffic monitoring.
+- Multiple video input modes.
+- Traffic density estimation.
+- Four-direction adaptive signal simulation.
+- Manual emergency priority management.
+- Secure operator authentication.
+- MongoDB-based data persistence.
+- Interactive analytics dashboard.
+- CSV report generation.
+
+---
+
+## 🔮 Future Enhancements
+
+Potential future improvements include:
+
+- Automatic emergency vehicle recognition.
+- Advanced traffic forecasting using machine learning.
+- Multiple camera monitoring.
+- Improved vehicle classification.
+- Cloud-based deployment.
+- Advanced reporting and visualization.
+- Real-world traffic sensor integration.
+
+---
+
+## 👨‍💻 Project Purpose
+
+The main objective of this project is to demonstrate how Artificial Intelligence, Machine Learning, Computer Vision and Full Stack Web Development can be integrated to build an intelligent traffic monitoring and management platform.
+
+The system demonstrates vehicle detection, object tracking, traffic density analysis, adaptive signal simulation, emergency priority management and data-driven reporting.
+
+---
+
+**Project:** AIML-Based Traffic Management System
+
+**Monitoring Location:** Vadodara, Gujarat, India
+
+**Backend:** Flask + Python
+
+**AI/ML:** YOLOv8n + ByteTrack
+
+**Database:** MongoDB
+
+**Application Port:** 5005
