@@ -13,9 +13,9 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
-from flask_socketio import SocketIO
+from flask_socketio import SocketIO, join_room
 
 from ai.detector import YOLOv8nVehicleDetector
 from config import Config
@@ -23,6 +23,14 @@ from database import close_db, ensure_indexes_and_seed, init_db
 from routes.api import api_bp
 from routes.auth import auth_bp
 from routes.pages import pages_bp
+from security import (
+    UNSAFE_METHODS,
+    csrf_error_response,
+    extract_request_csrf_token,
+    get_csrf_token,
+    is_authenticated,
+    is_valid_csrf_token,
+)
 from services.camera_service import CameraProcessingService
 from services.density_service import TrafficDensityAnalyzer
 from services.emergency_service import EmergencyPriorityService
@@ -35,6 +43,9 @@ logging.basicConfig(
 logger = logging.getLogger("traffic_app")
 
 
+AUTH_ROOM = "authenticated_users"
+
+
 def create_app(
     mongodb_uri: str | None = None,
     mongodb_database: str | None = None,
@@ -42,6 +53,8 @@ def create_app(
     start_signal_ticker: bool = True,
 ) -> tuple[Flask, SocketIO]:
     """Application factory creating Flask + Flask-SocketIO + all services."""
+    Config.validate_for_env()
+
     app = Flask(
         __name__,
         template_folder=str(Config.BASE_DIR / "templates"),
@@ -49,14 +62,25 @@ def create_app(
     )
     app.config["SECRET_KEY"] = Config.SECRET_KEY
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
-    app.config["SESSION_COOKIE_HTTPONLY"] = True
-    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_HTTPONLY"] = Config.SESSION_COOKIE_HTTPONLY
+    app.config["SESSION_COOKIE_SAMESITE"] = Config.SESSION_COOKIE_SAMESITE
+    app.config["SESSION_COOKIE_SECURE"] = Config.SESSION_COOKIE_SECURE
+    app.config["CSRF_ENABLED"] = Config.WTF_CSRF_ENABLED
     app.config["MAX_CONTENT_LENGTH"] = Config.MAX_CONTENT_LENGTH
     app.config["UPLOAD_FOLDER"] = Config.UPLOAD_FOLDER
     Path(Config.UPLOAD_FOLDER).mkdir(parents=True, exist_ok=True)
 
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
-    socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
+    allowed_origins = Config.CORS_ALLOWED_ORIGINS
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": allowed_origins}},
+        supports_credentials=True,
+    )
+    socketio = SocketIO(
+        app,
+        cors_allowed_origins=allowed_origins if allowed_origins else [],
+        async_mode="threading",
+    )
 
     # 1. MongoDB initialization (non-fatal if MongoDB is temporarily unavailable)
     db_ok, db_err = init_db(
@@ -79,16 +103,16 @@ def create_app(
     density_analyzer = TrafficDensityAnalyzer()
 
     def emit_stats(payload: dict) -> None:
-        socketio.emit("traffic_update", payload)
+        socketio.emit("traffic_update", payload, to=AUTH_ROOM)
 
     def emit_camera(payload: dict) -> None:
-        socketio.emit("camera_status", payload)
+        socketio.emit("camera_status", payload, to=AUTH_ROOM)
 
     def emit_signal(payload: dict) -> None:
-        socketio.emit("signal_update", payload)
+        socketio.emit("signal_update", payload, to=AUTH_ROOM)
 
     def emit_emergency(payload: dict) -> None:
-        socketio.emit("emergency_alert", payload)
+        socketio.emit("emergency_alert", payload, to=AUTH_ROOM)
 
     camera_service = CameraProcessingService(
         detector=detector,
@@ -122,6 +146,23 @@ def create_app(
         "socketio": socketio,
     }
 
+    # Expose csrf_token() helper to all Jinja templates
+    app.jinja_env.globals["csrf_token"] = get_csrf_token
+
+    # Enforce CSRF validation on state-changing requests (POST/PUT/PATCH/DELETE)
+    @app.before_request
+    def enforce_csrf():
+        if not app.config.get("CSRF_ENABLED", True):
+            return None
+        if request.method not in UNSAFE_METHODS:
+            return None
+        # Ensure unauthenticated private API calls return 401 before CSRF 403
+        if request.path.startswith("/api/") and request.endpoint != "api.health" and not is_authenticated():
+            return jsonify({"ok": False, "error": "Authentication required."}), 401
+        if not is_valid_csrf_token(extract_request_csrf_token()):
+            return csrf_error_response()
+        return None
+
     # 4. Register blueprints & SocketIO handlers
     app.register_blueprint(auth_bp)
     app.register_blueprint(pages_bp)
@@ -129,9 +170,15 @@ def create_app(
 
     @socketio.on("connect")
     def on_ws_connect():
-        socketio.emit("camera_status", camera_service.get_camera_status())
-        socketio.emit("traffic_update", camera_service.get_live_stats())
-        socketio.emit("signal_update", signal_controller.get_status())
+        if not is_authenticated():
+            logger.info("Rejected unauthenticated Socket.IO connection.")
+            return False
+        join_room(AUTH_ROOM)
+        sid = request.sid
+        socketio.emit("camera_status", camera_service.get_camera_status(), to=sid)
+        socketio.emit("traffic_update", camera_service.get_live_stats(), to=sid)
+        socketio.emit("signal_update", signal_controller.get_status(), to=sid)
+        return True
 
     # 5. JSON error handlers for API routes
     @app.errorhandler(404)
@@ -167,8 +214,8 @@ def create_app(
 
 def main() -> None:
     port = int(os.getenv("PORT", str(Config.PORT)))
-    if port == 5000:
-        logger.error("Refusing to start on port 5000. Use PORT=5005 (default).")
+    if not Config.IS_PRODUCTION and port == 5000:
+        logger.error("Refusing to start locally on port 5000. Use PORT=5005 (default).")
         sys.exit(1)
 
     app, socketio = create_app()
@@ -184,10 +231,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _sig_handler)
 
     logger.info(
-        "Starting Traffic Management System (%s) on http://%s:%d",
+        "Starting Traffic Management System (%s) on http://%s:%d (env=%s)",
         Config.location_label(),
         Config.HOST,
         port,
+        Config.APP_ENV,
     )
     socketio.run(
         app,
@@ -195,7 +243,7 @@ def main() -> None:
         port=port,
         debug=Config.DEBUG,
         use_reloader=False,
-        allow_unsafe_werkzeug=True,
+        allow_unsafe_werkzeug=not Config.IS_PRODUCTION,
     )
 
 

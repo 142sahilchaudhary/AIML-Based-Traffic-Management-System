@@ -26,10 +26,23 @@ from database.models import (
     utc_now,
 )
 from services.analytics_service import export_csv, get_analytics
+from security import is_authenticated
 
 logger = logging.getLogger(__name__)
 
 api_bp = Blueprint("api", __name__, url_prefix="/api")
+
+
+@api_bp.before_request
+def require_api_auth():
+    """Require session login for all private /api/* routes except /api/health."""
+    if request.endpoint == "api.health" and request.method == "GET":
+        return None
+    if request.method == "OPTIONS":
+        return None
+    if not is_authenticated():
+        return jsonify({"ok": False, "error": "Authentication required."}), 401
+    return None
 
 
 def _services() -> dict[str, Any]:
@@ -55,6 +68,7 @@ def _allowed_video(filename: str) -> bool:
 
 @api_bp.route("/health", methods=["GET"])
 def health():
+    """Public, minimal health endpoint — exposes no internal paths or DB details."""
     svc = _services()
     cam = svc["camera"].get_camera_status()
     db_status = get_db_status()
@@ -62,25 +76,12 @@ def health():
     return jsonify(
         {
             "ok": True,
+            "status": "healthy" if db_status["connected"] else "degraded",
             "service": "AIML-Based-Traffic-Management-System",
-            "location": Config.location_label(),
-            "host": Config.HOST,
-            "port": Config.PORT,
+            "database_connected": bool(db_status["connected"]),
+            "ai_model_ready": bool(ai_status["loaded"]),
+            "camera_connected": bool(cam["connected"]),
             "timestamp": datetime.now(timezone.utc).isoformat(),
-            "database": db_status,
-            "ai_model": {
-                "loaded": ai_status["loaded"],
-                "status_label": ai_status["status_label"],
-                "model_name": ai_status["model_name"],
-                "device": ai_status["active_device"],
-                "error": ai_status["error"],
-            },
-            "camera": {
-                "connected": cam["connected"],
-                "mode": cam["mode"],
-                "is_live": cam["is_live"],
-                "status_label": cam["status_label"],
-            },
         }
     )
 

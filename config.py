@@ -64,16 +64,92 @@ def mask_stream_url(url: str | None) -> str:
         return "[REDACTED_STREAM_URL]"
 
 
+def _parse_origins(raw: str | None, default: list[str]) -> list[str]:
+    """Parse comma-separated allowed CORS/Socket.IO origins."""
+    if raw is None or not raw.strip():
+        return list(default)
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+
+
 class Config:
     """Centralized, environment-driven application configuration."""
 
     BASE_DIR: Path = BASE_DIR
 
-    # Server (STRICTLY port 5005 by default — never 5000)
-    HOST: str = os.getenv("HOST", "127.0.0.1")
+    # Environment mode: development | production | staging | testing
+    APP_ENV: str = os.getenv("APP_ENV", "development").strip().lower()
+    IS_PRODUCTION: bool = APP_ENV == "production"
+
+    # Server (local development stays strictly on 127.0.0.1:5005; cloud may pass HOST/PORT)
+    HOST: str = os.getenv("HOST", "0.0.0.0" if IS_PRODUCTION else "127.0.0.1")
     PORT: int = _as_int(os.getenv("PORT"), 5005, minimum=1, maximum=65535)
-    DEBUG: bool = _as_bool(os.getenv("DEBUG"), False)
-    SECRET_KEY: str = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+    DEBUG: bool = False if IS_PRODUCTION else _as_bool(os.getenv("DEBUG"), False)
+
+    # Secret key (production MUST supply a strong stable SECRET_KEY)
+    _RAW_SECRET_KEY: str = os.getenv("SECRET_KEY", "").strip()
+    _PLACEHOLDER_SECRETS: frozenset[str] = frozenset({
+        "",
+        "replace-with-a-random-secret-key",
+        "changeme",
+        "dev",
+        "secret",
+    })
+    SECRET_KEY: str = _RAW_SECRET_KEY or ("" if IS_PRODUCTION else secrets.token_hex(32))
+
+    # Session & CSRF cookie security
+    SESSION_COOKIE_HTTPONLY: bool = True
+    SESSION_COOKIE_SAMESITE: str = os.getenv("SESSION_COOKIE_SAMESITE", "Lax").strip() or "Lax"
+    _REQUESTED_SESSION_COOKIE_SECURE: bool = _as_bool(os.getenv("SESSION_COOKIE_SECURE"), IS_PRODUCTION)
+    _REQUESTED_CSRF_ENABLED: bool = _as_bool(os.getenv("CSRF_ENABLED"), True)
+    SESSION_COOKIE_SECURE: bool = IS_PRODUCTION or _REQUESTED_SESSION_COOKIE_SECURE
+    WTF_CSRF_ENABLED: bool = IS_PRODUCTION or _REQUESTED_CSRF_ENABLED
+
+    # Explicit CORS / Socket.IO origin allowlist (NO wildcard "*" in production)
+    _DEFAULT_DEV_ORIGINS: list[str] = [
+        f"http://127.0.0.1:{PORT}",
+        f"http://localhost:{PORT}",
+    ]
+    CORS_ALLOWED_ORIGINS: list[str] = _parse_origins(
+        os.getenv("CORS_ALLOWED_ORIGINS"),
+        default=[] if IS_PRODUCTION else _DEFAULT_DEV_ORIGINS,
+    )
+
+    @classmethod
+    def validate_for_env(
+        cls,
+        env: str | None = None,
+        secret_key: str | None = None,
+        cors_origins: list[str] | None = None,
+        session_cookie_secure: bool | None = None,
+        csrf_enabled: bool | None = None,
+    ) -> None:
+        """Fail fast in production when insecure defaults are detected."""
+        target_env = (env if env is not None else cls.APP_ENV).strip().lower()
+        if target_env != "production":
+            return
+
+        secure_cookie = (
+            session_cookie_secure
+            if session_cookie_secure is not None
+            else cls._REQUESTED_SESSION_COOKIE_SECURE
+        )
+        csrf_is_enabled = csrf_enabled if csrf_enabled is not None else cls._REQUESTED_CSRF_ENABLED
+        if not secure_cookie:
+            raise RuntimeError("Insecure production SESSION_COOKIE_SECURE: secure session cookies are required.")
+        if not csrf_is_enabled:
+            raise RuntimeError("Insecure production CSRF_ENABLED: CSRF protection must remain enabled.")
+
+        key = (secret_key if secret_key is not None else cls.SECRET_KEY).strip()
+        if key in cls._PLACEHOLDER_SECRETS or len(key) < 32:
+            raise RuntimeError(
+                "Insecure production SECRET_KEY: set a stable random SECRET_KEY (at least 32 characters) in environment variables."
+            )
+
+        origins = cors_origins if cors_origins is not None else cls.CORS_ALLOWED_ORIGINS
+        if any(o == "*" for o in origins):
+            raise RuntimeError(
+                "Insecure production CORS_ALLOWED_ORIGINS: wildcard '*' is not allowed in production. Specify explicit origins."
+            )
 
     # Monitoring location metadata
     CITY_NAME: str = os.getenv("CITY_NAME", "Vadodara")

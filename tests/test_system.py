@@ -28,10 +28,10 @@ def test_health_endpoint(client):
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["ok"] is True
-    assert data["port"] == 5005
-    assert "Vadodara" in data["location"]
-    assert data["database"]["connected"] is True
-    assert data["camera"]["status_label"] == "CAMERA NOT CONNECTED"
+    assert data["status"] == "healthy"
+    assert data["database_connected"] is True
+    assert "ai_model_ready" in data
+    assert "camera_connected" in data
 
 
 def test_database_tables_initialized(test_app):
@@ -51,8 +51,8 @@ def test_database_tables_initialized(test_app):
     assert expected.issubset(set(status["tables"]))
 
 
-def test_dashboard_stats_no_fake_data(client):
-    resp = client.get("/api/dashboard/stats")
+def test_dashboard_stats_no_fake_data(auth_client):
+    resp = auth_client.get("/api/dashboard/stats")
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["ok"] is True
@@ -64,24 +64,29 @@ def test_dashboard_stats_no_fake_data(client):
 
 
 def test_homepage_renders_dark_dashboard(client):
+    from tests.conftest import extract_csrf_token
+
     # Unauthenticated visitors are redirected to /login
     unauth = client.get("/")
     assert unauth.status_code == 302
     assert "/login" in unauth.headers.get("Location", "")
 
-    # Sign up & log in, then verify the existing dashboard renders identically
+    # Sign up & log in with real CSRF tokens, then verify existing dashboard renders
+    su_tok = extract_csrf_token(client.get("/signup").get_data(as_text=True))
     client.post(
         "/signup",
         data={
+            "csrf_token": su_tok,
             "full_name": "Dashboard Tester",
             "email": "tester@vadodara.local",
             "password": "StrongPassword123",
             "confirm_password": "StrongPassword123",
         },
     )
+    li_tok = extract_csrf_token(client.get("/login").get_data(as_text=True))
     login_resp = client.post(
         "/login",
-        data={"email": "tester@vadodara.local", "password": "StrongPassword123"},
+        data={"csrf_token": li_tok, "email": "tester@vadodara.local", "password": "StrongPassword123"},
         follow_redirects=True,
     )
     assert login_resp.status_code == 200
@@ -90,6 +95,7 @@ def test_homepage_renders_dark_dashboard(client):
     assert "CAMERA NOT CONNECTED" in html
     assert "AI MODEL NOT READY" in html
     assert "5005" in html
+    assert 'name="csrf-token"' in html
 
 
 def test_line_crossing_unique_tracking_prevents_double_count():
@@ -129,15 +135,19 @@ def test_rtsp_validation_and_credential_masking():
     assert "Unsupported protocol" in (err or "")
 
 
-def test_rtsp_connect_invalid_url_returns_400(client):
-    resp = client.post("/api/camera/connect", json={"url": "invalid-url"})
+def test_rtsp_connect_invalid_url_returns_400(auth_client):
+    resp = auth_client.post("/api/camera/connect", json={"url": "invalid-url"}, headers=auth_client.csrf_headers)
     assert resp.status_code == 400
     data = resp.get_json()
     assert data["ok"] is False
 
 
-def test_webcam_invalid_index_returns_400(client):
-    resp = client.post("/api/camera/start", json={"mode": "webcam", "device_index": 99})
+def test_webcam_invalid_index_returns_400(auth_client):
+    resp = auth_client.post(
+        "/api/camera/start",
+        json={"mode": "webcam", "device_index": 99},
+        headers=auth_client.csrf_headers,
+    )
     assert resp.status_code == 400
     assert resp.get_json()["ok"] is False
 
@@ -154,31 +164,40 @@ def test_density_classification_thresholds():
     assert vhigh["congestion_warning"] is True
 
 
-def test_signal_simulation_adaptive_and_override(client):
-    r0 = client.get("/api/signals/status")
+def test_signal_simulation_adaptive_and_override(auth_client):
+    r0 = auth_client.get("/api/signals/status")
     assert r0.status_code == 200
     d0 = r0.get_json()
     assert d0["is_simulation"] is True
     assert len(d0["directions"]) == 4
 
-    r1 = client.post("/api/signals/optimize", json={"direction_counts": {"North": 2, "East": 14, "South": 1, "West": 3}})
+    r1 = auth_client.post(
+        "/api/signals/optimize",
+        json={"direction_counts": {"North": 2, "East": 14, "South": 1, "West": 3}},
+        headers=auth_client.csrf_headers,
+    )
     assert r1.status_code == 200
     d1 = r1.get_json()
     east = next(x for x in d1["directions"] if x["direction"] == "East")
     north = next(x for x in d1["directions"] if x["direction"] == "North")
     assert east["allocated_green_seconds"] > north["allocated_green_seconds"]
 
-    r2 = client.post("/api/signals/override", json={"direction": "South", "state": "GREEN"})
+    r2 = auth_client.post(
+        "/api/signals/override",
+        json={"direction": "South", "state": "GREEN"},
+        headers=auth_client.csrf_headers,
+    )
     assert r2.status_code == 200
     d2 = r2.get_json()
     south = next(x for x in d2["directions"] if x["direction"] == "South")
     assert south["state"] == "GREEN"
 
 
-def test_emergency_priority_activate_history_and_clear(client):
-    r1 = client.post(
+def test_emergency_priority_activate_history_and_clear(auth_client):
+    r1 = auth_client.post(
         "/api/emergency/activate",
         json={"vehicle_type": "Ambulance", "direction": "West", "description": "Test corridor"},
+        headers=auth_client.csrf_headers,
     )
     assert r1.status_code == 200
     d1 = r1.get_json()
@@ -187,21 +206,22 @@ def test_emergency_priority_activate_history_and_clear(client):
     assert d1["alert"]["registration_mode"] == "MANUAL_SIMULATION"
     assert d1["signals"]["emergency_active"] is True
 
-    rh = client.get("/api/emergency/history")
+    rh = auth_client.get("/api/emergency/history")
     assert rh.status_code == 200
     assert len(rh.get_json()["history"]) == 1
 
-    rc = client.post("/api/emergency/clear")
+    rc = auth_client.post("/api/emergency/clear", headers=auth_client.csrf_headers)
     assert rc.status_code == 200
     assert rc.get_json()["signals"]["emergency_active"] is False
 
 
-def test_video_upload_validation_and_csv_export(client):
+def test_video_upload_validation_and_csv_export(auth_client):
     # Reject invalid extension
-    bad = client.post(
+    bad = auth_client.post(
         "/api/video/upload",
         data={"video": (io.BytesIO(b"not a video"), "bad.txt")},
         content_type="multipart/form-data",
+        headers=auth_client.csrf_headers,
     )
     assert bad.status_code == 400
 
@@ -213,10 +233,11 @@ def test_video_upload_validation_and_csv_export(client):
     writer.release()
 
     with open(tmp_mp4, "rb") as f:
-        good = client.post(
+        good = auth_client.post(
             "/api/video/upload",
             data={"video": (f, "demo.mp4")},
             content_type="multipart/form-data",
+            headers=auth_client.csrf_headers,
         )
     assert good.status_code == 201
     uploaded_name = good.get_json()["filename"]
@@ -299,11 +320,11 @@ def test_video_upload_validation_and_csv_export(client):
         ]
     )
 
-    an = client.get("/api/analytics?mode=all").get_json()
+    an = auth_client.get("/api/analytics?mode=all").get_json()
     assert an["live_vs_recorded"]["live"] == 1
     assert an["live_vs_recorded"]["recorded"] == 1
 
-    csv_resp = client.get("/api/reports/export?type=vehicles&mode=live")
+    csv_resp = auth_client.get("/api/reports/export?type=vehicles&mode=live")
     assert csv_resp.status_code == 200
     assert "text/csv" in csv_resp.content_type
     body = csv_resp.get_data(as_text=True)
@@ -331,10 +352,11 @@ def test_yolo_model_load_and_vehicle_detection_if_weights_present():
     assert result.error is None
 
 
-def test_settings_update(client):
-    resp = client.post(
+def test_settings_update(auth_client):
+    resp = auth_client.post(
         "/api/settings",
         json={"confidence": 0.45, "frame_skip": 3, "line_position": 0.62, "low_max": 5, "medium_max": 12, "high_max": 20},
+        headers=auth_client.csrf_headers,
     )
     assert resp.status_code == 200
     s = resp.get_json()["settings"]
@@ -344,7 +366,7 @@ def test_settings_update(client):
     assert s["density_thresholds"]["low_max"] == 5
 
 
-def test_camera_detection_persistence_and_retrieval(test_app, client):
+def test_camera_detection_persistence_and_retrieval(test_app, auth_client):
     from ai.tracker import CrossingEvent
 
     app, _ = test_app
@@ -387,17 +409,17 @@ def test_camera_detection_persistence_and_retrieval(test_app, client):
     cam._persist_periodic_snapshot("RECORDED_VIDEO", False, "pytest_sample.mp4", snap)
     cam._finalize_session("COMPLETED")
 
-    # Verify via REST APIs
-    v_res = client.get("/api/vehicles?category=car&mode=recorded").get_json()
+    # Verify via REST APIs (authenticated)
+    v_res = auth_client.get("/api/vehicles?category=car&mode=recorded").get_json()
     assert v_res["database_connected"] is True
     assert v_res["count"] == 1
     assert v_res["vehicles"][0]["tracking_id"] == 77
 
-    h_res = client.get("/api/detections/history").get_json()
+    h_res = auth_client.get("/api/detections/history").get_json()
     assert h_res["count"] == 1
     assert h_res["sessions"][0]["session_code"] == sess_code
     assert h_res["sessions"][0]["status"] == "COMPLETED"
 
-    t_res = client.get("/api/traffic/history?mode=recorded").get_json()
+    t_res = auth_client.get("/api/traffic/history?mode=recorded").get_json()
     assert len(t_res["records"]) == 1
     assert len(t_res["density_history"]) == 1
