@@ -1,0 +1,21 @@
+# Core Web & Real-Time Framework
+Flask>=3.0.0
+flask-cors>=5.0.0
+Flask-SocketIO>=5.3.6
+simple-websocket>=1.0.0
+python-dotenv>=1.0.1
+
+# Database (MongoDB via PyMongo)
+pymongo>=4.7.0
+
+# AI / Computer Vision (Apple Silicon M1 compatible, CPU default)
+ultralytics>=8.3.0
+opencv-python>=4.10.0
+numpy>=1.26.0
+torch>=2.2.0
+torchvision>=0.17.0
+scipy>=1.12.0
+lap>=0.5.12
+
+# Testing
+pytest>=8.0.0

@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vadodara Smart Traffic AI — {{ location_label }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-icon"><i class="bi bi-cpu-fill"></i></div>
+        <div>
+          <div class="brand-title">TrafficAI</div>
+          <div class="brand-sub">Smart Mobility Control</div>
+        </div>
+        <button class="btn-close-sidebar d-lg-none" id="closeSidebarBtn" aria-label="Close sidebar">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
+
+      <div class="sidebar-location">
+        <i class="bi bi-geo-alt-fill text-cyan"></i>
+        <div>
+          <div class="loc-label">Monitoring Location</div>
+          <div class="loc-value" id="sidebarLocation">{{ location_label }}</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a href="#overview" class="nav-item active" data-section="overview">
+          <i class="bi bi-speedometer2"></i><span>Overview</span>
+        </a>
+        <a href="#camera" class="nav-item" data-section="camera">
+          <i class="bi bi-camera-video-fill"></i><span>Live Camera &amp; AI</span>
+        </a>
+        <a href="#density" class="nav-item" data-section="density">
+          <i class="bi bi-bar-chart-steps"></i><span>Traffic Density</span>
+        </a>
+        <a href="#signals" class="nav-item" data-section="signals">
+          <i class="bi bi-stoplights-fill"></i><span>Adaptive Signals</span>
+        </a>
+        <a href="#emergency" class="nav-item" data-section="emergency">
+          <i class="bi bi-heart-pulse-fill"></i><span>Emergency Priority</span>
+        </a>
+        <a href="#analytics" class="nav-item" data-section="analytics">
+          <i class="bi bi-graph-up-arrow"></i><span>Analytics &amp; Reports</span>
+        </a>
+        <a href="#history" class="nav-item" data-section="history">
+          <i class="bi bi-clock-history"></i><span>Detection History</span>
+        </a>
+        <a href="#settings" class="nav-item" data-section="settings">
+          <i class="bi bi-sliders2-vertical"></i><span>Settings</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-row">
+          <span class="status-dot" id="wsDot"></span>
+          <span id="wsStatusText">Realtime: Connecting…</span>
+        </div>
+        <div class="status-row">
+          <span class="status-dot" id="dbDot"></span>
+          <span id="dbStatusText">MongoDB: Checking…</span>
+        </div>
+        <div class="port-tag">Endpoint: 127.0.0.1:{{ app_port }}</div>
+        {% if current_user %}
+        <div class="d-flex align-items-center justify-content-between gap-2 mt-2 pt-2" style="border-top: 1px solid rgba(56, 189, 248, 0.14);">
+          <div class="text-truncate small" title="{{ current_user.email }}">
+            <i class="bi bi-person-circle text-cyan me-1"></i>{{ current_user.full_name }}
+          </div>
+          <a href="{{ url_for('auth.logout') }}" class="btn btn-sm btn-outline-light py-0 px-2" style="font-size: 0.72rem;" title="Sign out">
+            <i class="bi bi-box-arrow-right"></i> Logout
+          </a>
+        </div>
+        {% endif %}
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="d-flex align-items-center gap-3">
+          <button class="btn btn-icon d-lg-none" id="openSidebarBtn" aria-label="Open sidebar">
+            <i class="bi bi-list"></i>
+          </button>
+          <div>
+            <h1 class="page-title" id="pageTitle">Command Overview</h1>
+            <p class="page-subtitle">
+              <span id="headerLocation">{{ location_label }}</span>
+              <span class="mx-2 opacity-50">•</span>
+              <span class="fov-note">Measures connected camera field of view only — not Vadodara-wide live traffic.</span>
+            </p>
+          </div>
+        </div>
+        <div class="topbar-badges">
+          <span class="status-pill pill-muted" id="topCameraPill">
+            <i class="bi bi-camera-video-off"></i>
+            <span id="topCameraText">CAMERA NOT CONNECTED</span>
+          </span>
+          <span class="status-pill pill-muted" id="topAiPill">
+            <i class="bi bi-cpu"></i>
+            <span id="topAiText">AI MODEL NOT READY</span>
+          </span>
+          <span class="status-pill pill-cyan d-none d-md-inline-flex" id="topFpsPill">
+            <i class="bi bi-activity"></i>
+            <span id="topFpsText">0.0 FPS</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Global Mode Banners -->
+      <div id="recordedBanner" class="alert-banner banner-amber d-none">
+        <i class="bi bi-film"></i>
+        <div><strong>RECORDED VIDEO — NOT LIVE CAMERA:</strong> Currently processing uploaded video footage through YOLOv8n. Results are stored separately from live camera observations.</div>
+      </div>
+
+      <div id="emergencyBanner" class="alert-banner banner-danger d-none">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <div class="flex-grow-1">
+          <strong id="emergencyBannerTitle">EMERGENCY PRIORITY ACTIVE (MANUAL SIMULATION)</strong>
+          <div id="emergencyBannerDesc" class="small opacity-90"></div>
+        </div>
+        <button class="btn btn-sm btn-light" id="bannerClearEmergencyBtn">Clear Priority</button>
+      </div>
+
+      <div id="toastContainer" class="toast-stack"></div>
+
+      <!-- SECTION: OVERVIEW -->
+      <section class="content-section active" id="section-overview">
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-card">
+              <div class="kpi-icon cyan"><i class="bi bi-car-front-fill"></i></div>
+              <div class="kpi-label">In Frame (Active)</div>
+              <div class="kpi-value" id="kpiActiveVehicles">0</div>
+              <div class="kpi-sub">Current FOV</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-card">
+              <div class="kpi-icon sky"><i class="bi bi-arrow-left-right"></i></div>
+              <div class="kpi-label">Total Crossings</div>
+              <div class="kpi-value" id="kpiTotalCrossings">0</div>
+              <div class="kpi-sub">Unique tracked IDs</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-card">
+              <div class="kpi-icon blue"><i class="bi bi-car-front"></i></div>
+              <div class="kpi-label">Cars</div>
+              <div class="kpi-value" id="kpiCars">0</div>
+              <div class="kpi-sub">COCO class 2</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-card">
+              <div class="kpi-icon emerald"><i class="bi bi-bicycle"></i></div>
+              <div class="kpi-label">Motorcycles</div>
+              <div class="kpi-value" id="kpiMotorcycles">0</div>
+              <div class="kpi-sub">COCO class 3</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-card">
+              <div class="kpi-icon amber"><i class="bi bi-bus-front-fill"></i></div>
+              <div class="kpi-label">Buses</div>
+              <div class="kpi-value" id="kpiBuses">0</div>
+              <div class="kpi-sub">COCO class 5</div>
+            </div>
+          </div>
+          <div class="col-6 col-md-4 col-xl-2">
+            <div class="kpi-card">
+              <div class="kpi-icon coral"><i class="bi bi-truck-front-fill"></i></div>
+              <div class="kpi-label">Trucks</div>
+              <div class="kpi-value" id="kpiTrucks">0</div>
+              <div class="kpi-sub">COCO class 7</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <!-- Live Feed Preview -->
+          <div class="col-lg-8">
+            <div class="panel-card h-100">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title"><i class="bi bi-broadcast me-2 text-cyan"></i>Annotated AI Video Feed</h2>
+                  <div class="panel-subtitle" id="overviewSourceLabel">No camera connected</div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                  <button class="btn btn-sm btn-cyan" id="quickStartWebcamBtn">
+                    <i class="bi bi-webcam-fill me-1"></i>Start Webcam
+                  </button>
+                  <button class="btn btn-sm btn-outline-danger" id="quickStopBtn">
+                    <i class="bi bi-stop-fill me-1"></i>Stop
+                  </button>
+                  <button class="btn btn-sm btn-outline-light" data-jump="camera">Controls</button>
+                </div>
+              </div>
+              <div class="video-frame-wrap">
+                <img id="overviewStreamImg" src="/api/camera/stream" alt="AI annotated traffic video stream" class="video-stream" />
+              </div>
+              <div class="stream-meta-bar">
+                <span>Status: <strong id="metaMonitoringStatus">CAMERA NOT CONNECTED</strong></span>
+                <span>Detection FPS: <strong id="metaFps">0.0</strong></span>
+                <span>Inference: <strong id="metaInferenceMs">0 ms</strong></span>
+                <span>Updated: <strong id="metaLastUpdate">—</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Density & Signal Summary -->
+          <div class="col-lg-4 d-flex flex-column gap-3">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><i class="bi bi-speedometer me-2 text-cyan"></i>Camera FOV Density</h2>
+                <span class="badge-level level-low" id="ovDensityBadge">LOW</span>
+              </div>
+              <div class="density-ring-wrap">
+                <div class="density-big-value" id="ovDensityPct">0%</div>
+                <div class="density-big-sub">Occupancy: <span id="ovOccupancyPct">0%</span></div>
+              </div>
+              <div class="progress progress-dark my-2">
+                <div class="progress-bar bg-cyan" id="ovDensityBar" style="width: 0%"></div>
+              </div>
+              <p class="small text-secondary mb-0" id="ovDensityMsg">
+                Density reflects only the connected camera's field of view — not entire city traffic.
+              </p>
+            </div>
+
+            <div class="panel-card flex-grow-1">
+              <div class="panel-header">
+                <h2 class="panel-title"><i class="bi bi-stoplights me-2 text-cyan"></i>Intersection Sim</h2>
+                <span class="sim-chip">SIMULATION</span>
+              </div>
+              <div class="mini-signals-grid" id="miniSignalsGrid"></div>
+              <button class="btn btn-sm btn-outline-cyan w-100 mt-3" data-jump="signals">
+                Open Adaptive Signal Control <i class="bi bi-arrow-right ms-1"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Detections Table -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title"><i class="bi bi-list-check me-2 text-cyan"></i>Recent Detection History</h2>
+              <div class="panel-subtitle" id="recentSourceNote">Waiting for real camera or recorded video detections</div>
+            </div>
+            <button class="btn btn-sm btn-outline-light" id="refreshOverviewBtn">
+              <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+            </button>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-dark-custom mb-0">
+              <thead>
+                <tr>
+                  <th>Track ID</th>
+                  <th>Category</th>
+                  <th>Confidence</th>
+                  <th>Direction</th>
+                  <th>Mode</th>
+                  <th>Source</th>
+                  <th>Timestamp</th>
+                </tr>
+              </thead>
+              <tbody id="recentDetectionsBody">
+                <tr><td colspan="7" class="text-center text-secondary py-4">No detections recorded yet. Start the webcam, connect an IP/RTSP camera, or process a recorded demo video.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: LIVE CAMERA & AI -->
+      <section class="content-section" id="section-camera">
+        <div class="row g-3">
+          <div class="col-xl-8">
+            <div class="panel-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title"><i class="bi bi-camera-video-fill me-2 text-cyan"></i>YOLOv8n + ByteTrack Live Monitor</h2>
+                  <div class="panel-subtitle" id="camViewSubtitle">CAMERA NOT CONNECTED</div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                  <button class="btn btn-sm btn-outline-warning" id="camPauseBtn"><i class="bi bi-pause-fill me-1"></i>Pause</button>
+                  <button class="btn btn-sm btn-outline-success" id="camResumeBtn"><i class="bi bi-play-fill me-1"></i>Resume</button>
+                  <button class="btn btn-sm btn-danger" id="camStopBtn"><i class="bi bi-stop-fill me-1"></i>Stop</button>
+                </div>
+              </div>
+              <div class="video-frame-wrap video-frame-lg">
+                <img id="cameraStreamImg" src="/api/camera/stream" alt="Live camera annotated stream" class="video-stream" />
+              </div>
+              <div class="stream-meta-bar">
+                <span>Mode: <strong id="camModeValue">NONE</strong></span>
+                <span>FPS: <strong id="camFpsValue">0.0</strong></span>
+                <span>Frames AI Processed: <strong id="camFramesValue">0</strong></span>
+                <span>Unique Seen: <strong id="camUniqueSeenValue">0</strong></span>
+                <span>Active Tracks: <strong id="camActiveValue">0</strong></span>
+              </div>
+              <div id="camErrorBox" class="alert-inline-error mt-3 d-none"></div>
+            </div>
+          </div>
+
+          <div class="col-xl-4 d-flex flex-column gap-3">
+            <!-- Mode A: Built-in Webcam -->
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><span class="mode-badge">MODE A</span> Built-in Webcam</h2>
+              </div>
+              <p class="small text-secondary mb-2">Uses MacBook Air M1 camera via OpenCV AVFoundation. Grant macOS camera permission if prompted.</p>
+              <div class="mb-2">
+                <label class="form-label small">Device Index</label>
+                <input type="number" class="form-control form-control-dark" id="webcamIndexInput" value="0" min="0" max="10" />
+              </div>
+              <button class="btn btn-cyan w-100" id="startWebcamBtn">
+                <i class="bi bi-webcam-fill me-1"></i>Start Built-in Webcam
+              </button>
+            </div>
+
+            <!-- Mode B: RTSP / IP Camera -->
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><span class="mode-badge">MODE B</span> IP / CCTV (RTSP)</h2>
+              </div>
+              <p class="small text-secondary mb-2">Supports <code>rtsp://</code>, <code>rtsps://</code>, and compatible <code>http://</code> streams. Credentials are masked and never exposed back to the browser.</p>
+              <div class="mb-2">
+                <label class="form-label small">Camera Name (optional)</label>
+                <input type="text" class="form-control form-control-dark" id="rtspNameInput" placeholder="e.g. Alkapuri Junction Cam 1" />
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">Stream URL</label>
+                <input type="password" class="form-control form-control-dark" id="rtspUrlInput" placeholder="rtsp://user:pass@ip:554/stream" autocomplete="off" />
+                <div class="form-text text-secondary" id="rtspConfigStatus">No backend RTSP URL configured yet.</div>
+              </div>
+              <button class="btn btn-outline-cyan w-100" id="connectRtspBtn">
+                <i class="bi bi-plug-fill me-1"></i>Connect IP Camera
+              </button>
+            </div>
+
+            <!-- Mode C: Recorded Demo Video -->
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><span class="mode-badge badge-amber">MODE C</span> Recorded Demo Video</h2>
+              </div>
+              <p class="small text-secondary mb-2">Upload MP4, AVI, or MOV traffic video for real YOLOv8n detection. Clearly marked as <strong>NOT LIVE CAMERA</strong>.</p>
+              <input type="file" class="form-control form-control-dark mb-2" id="videoFileInput" accept=".mp4,.avi,.mov,video/mp4,video/x-msvideo,video/quicktime" />
+              <div class="d-grid gap-2">
+                <button class="btn btn-outline-light" id="uploadProcessVideoBtn">
+                  <i class="bi bi-cloud-upload-fill me-1"></i>Upload &amp; Process Video
+                </button>
+              </div>
+              <div class="small text-secondary mt-2" id="uploadStatusText"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: TRAFFIC DENSITY -->
+      <section class="content-section" id="section-density">
+        <div class="row g-3 mb-3">
+          <div class="col-md-3">
+            <div class="kpi-card">
+              <div class="kpi-label">Current Vehicles in FOV</div>
+              <div class="kpi-value" id="denCount">0</div>
+              <div class="kpi-sub">Real-time camera count</div>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="kpi-card">
+              <div class="kpi-label">Density Percentage</div>
+              <div class="kpi-value" id="denPct">0%</div>
+              <div class="kpi-sub">Weighted count + occupancy</div>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="kpi-card">
+              <div class="kpi-label">Frame Occupancy</div>
+              <div class="kpi-value" id="denOcc">0%</div>
+              <div class="kpi-sub">Bounding-box area ratio</div>
+            </div>
+          </div>
+          <div class="col-md-3">
+            <div class="kpi-card">
+              <div class="kpi-label">Classification</div>
+              <div class="mt-2"><span class="badge-level level-low fs-6" id="denLevelBadge">LOW</span></div>
+              <div class="kpi-sub mt-2" id="denLastUpdate">Updated: —</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="congestionAlertBox" class="alert-banner banner-danger d-none mb-3">
+          <i class="bi bi-exclamation-octagon-fill"></i>
+          <div><strong>Congestion Warning:</strong> <span id="congestionWarningText"></span></div>
+        </div>
+
+        <div class="panel-card mb-3">
+          <div class="panel-header">
+            <h2 class="panel-title"><i class="bi bi-activity me-2 text-cyan"></i>Density Trend (Camera Area Only)</h2>
+            <span class="small text-secondary" id="denThresholdsNote">Thresholds: LOW ≤ 4 | MEDIUM ≤ 10 | HIGH ≤ 18</span>
+          </div>
+          <div class="chart-container">
+            <canvas id="densitySectionChart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: ADAPTIVE SIGNALS -->
+      <section class="content-section" id="section-signals">
+        <div class="alert-banner banner-info mb-3">
+          <i class="bi bi-info-circle-fill"></i>
+          <div><strong>SIMULATION MODE:</strong> This 4-direction intersection controller is a software simulation only. It never controls actual public-road traffic lights. Actual camera counts feed the monitored direction when active.</div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-xl-7">
+            <div class="panel-card h-100">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title"><i class="bi bi-stoplights-fill me-2 text-cyan"></i>4-Direction Intersection Visualizer</h2>
+                  <div class="panel-subtitle">Active: <strong id="sigActiveDir">North</strong> • Phase: <strong id="sigPhase">GREEN</strong> • Cycles: <strong id="sigCycleCount">0</strong></div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                  <button class="btn btn-sm btn-cyan" id="optimizeSignalsBtn"><i class="bi bi-lightning-charge-fill me-1"></i>Optimize Now</button>
+                  <button class="btn btn-sm btn-outline-light" id="toggleAutoCycleBtn"><i class="bi bi-arrow-repeat me-1"></i>Auto: ON</button>
+                </div>
+              </div>
+
+              <div class="intersection-grid" id="intersectionVisualizer">
+                <!-- Populated dynamically by JS -->
+              </div>
+            </div>
+          </div>
+
+          <div class="col-xl-5 d-flex flex-column gap-3">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><i class="bi bi-sliders me-2 text-cyan"></i>Simulated Queue Inputs</h2>
+                <span class="sim-chip">SIMULATION</span>
+              </div>
+              <p class="small text-secondary mb-2">Enter test queue counts for unmonitored approaches to evaluate adaptive green timing and fairness.</p>
+              <div class="row g-2 mb-3">
+                <div class="col-6">
+                  <label class="form-label small">North Count</label>
+                  <input type="number" class="form-control form-control-dark" id="queueNorth" min="0" value="0" />
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">East Count</label>
+                  <input type="number" class="form-control form-control-dark" id="queueEast" min="0" value="0" />
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">South Count</label>
+                  <input type="number" class="form-control form-control-dark" id="queueSouth" min="0" value="0" />
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">West Count</label>
+                  <input type="number" class="form-control form-control-dark" id="queueWest" min="0" value="0" />
+                </div>
+              </div>
+              <button class="btn btn-outline-cyan w-100" id="applyQueueOptimizeBtn">Apply &amp; Recompute Green Timing</button>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><i class="bi bi-hand-index-thumb me-2 text-cyan"></i>Manual Signal Override</h2>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <select class="form-select form-control-dark" id="overrideDir">
+                    <option value="North">North</option>
+                    <option value="East">East</option>
+                    <option value="South">South</option>
+                    <option value="West">West</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <select class="form-select form-control-dark" id="overrideState">
+                    <option value="GREEN">GREEN</option>
+                    <option value="YELLOW">YELLOW</option>
+                    <option value="RED">RED</option>
+                  </select>
+                </div>
+              </div>
+              <button class="btn btn-outline-warning w-100" id="applyOverrideBtn">Apply Manual Override</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2 class="panel-title"><i class="bi bi-journal-text me-2 text-cyan"></i>Signal State History</h2>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-dark-custom mb-0">
+              <thead>
+                <tr>
+                  <th>Direction</th>
+                  <th>Transition</th>
+                  <th>Green (s)</th>
+                  <th>Count Basis</th>
+                  <th>Reason</th>
+                  <th>Data Basis</th>
+                  <th>Changed At</th>
+                </tr>
+              </thead>
+              <tbody id="signalHistoryBody">
+                <tr><td colspan="7" class="text-center text-secondary py-3">No signal transition history yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: EMERGENCY PRIORITY -->
+      <section class="content-section" id="section-emergency">
+        <div class="alert-banner banner-info mb-3">
+          <i class="bi bi-shield-exclamation"></i>
+          <div><strong>MANUAL SIMULATION:</strong> Emergency vehicle events are registered manually here. This system does <em>not</em> claim automatic visual or siren-based emergency vehicle recognition.</div>
+        </div>
+
+        <div class="row g-3">
+          <div class="col-lg-5">
+            <div class="panel-card">
+              <div class="panel-header">
+                <h2 class="panel-title"><i class="bi bi-heart-pulse-fill me-2 text-danger"></i>Register Emergency Event</h2>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small">Emergency Vehicle Type</label>
+                <select class="form-select form-control-dark" id="emgType">
+                  <option value="Ambulance">Ambulance</option>
+                  <option value="Fire Brigade">Fire Brigade</option>
+                  <option value="Police">Police</option>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small">Approach Direction</label>
+                <select class="form-select form-control-dark" id="emgDirection">
+                  <option value="North">North</option>
+                  <option value="East">East</option>
+                  <option value="South">South</option>
+                  <option value="West">West</option>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label small">Description / Notes</label>
+                <input type="text" class="form-control form-control-dark" id="emgDescription" placeholder="e.g. Ambulance approaching SSG Hospital corridor" />
+              </div>
+              <div class="d-grid gap-2">
+                <button class="btn btn-danger" id="activateEmergencyBtn">
+                  <i class="bi bi-bell-fill me-1"></i>Activate Priority Simulation
+                </button>
+                <button class="btn btn-outline-light" id="clearEmergencyBtn">
+                  <i class="bi bi-check-circle me-1"></i>Clear Active Priority
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-7">
+            <div class="panel-card h-100">
+              <div class="panel-header">
+                <h2 class="panel-title"><i class="bi bi-clock-history me-2 text-cyan"></i>Emergency Event History</h2>
+                <button class="btn btn-sm btn-outline-light" id="refreshEmergencyBtn"><i class="bi bi-arrow-clockwise"></i></button>
+              </div>
+              <div class="table-responsive">
+                <table class="table table-dark-custom mb-0">
+                  <thead>
+                    <tr>
+                      <th>Vehicle</th>
+                      <th>Direction</th>
+                      <th>Status</th>
+                      <th>Duration</th>
+                      <th>Activated At</th>
+                      <th>Description</th>
+                    </tr>
+                  </thead>
+                  <tbody id="emergencyHistoryBody">
+                    <tr><td colspan="6" class="text-center text-secondary py-4">No emergency events registered.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: ANALYTICS & REPORTS -->
+      <section class="content-section" id="section-analytics">
+        <div class="panel-card mb-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <span class="small text-secondary me-1">Dataset Filter:</span>
+              <div class="btn-group btn-group-sm" role="group">
+                <button class="btn btn-cyan active" data-analytics-mode="all">All Records</button>
+                <button class="btn btn-outline-cyan" data-analytics-mode="live">Live Camera Only</button>
+                <button class="btn btn-outline-warning" data-analytics-mode="recorded">Recorded Video Only</button>
+              </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+              <a class="btn btn-sm btn-outline-light" id="exportVehiclesCsv" href="/api/reports/export?type=vehicles&mode=all">
+                <i class="bi bi-download me-1"></i>Vehicles CSV
+              </a>
+              <a class="btn btn-sm btn-outline-light" id="exportSessionsCsv" href="/api/reports/export?type=sessions&mode=all">
+                <i class="bi bi-download me-1"></i>Sessions CSV
+              </a>
+              <a class="btn btn-sm btn-outline-light" id="exportDensityCsv" href="/api/reports/export?type=density&mode=all">
+                <i class="bi bi-download me-1"></i>Density CSV
+              </a>
+              <button class="btn btn-sm btn-cyan" id="refreshAnalyticsBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+            </div>
+          </div>
+          <div class="small text-secondary mt-2" id="analyticsNote">Live camera observations and recorded video results are strictly separated.</div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title">Vehicle Category Breakdown</h2></div>
+              <div class="chart-container"><canvas id="categoryChart"></canvas></div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title">Live Camera vs Recorded Video</h2></div>
+              <div class="chart-container"><canvas id="sourceSplitChart"></canvas></div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title">Hourly Traffic Volume</h2></div>
+              <div class="chart-container"><canvas id="hourlyChart"></canvas></div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title">Daily Vehicle Count</h2></div>
+              <div class="chart-container"><canvas id="dailyChart"></canvas></div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title">Traffic Density History (%)</h2></div>
+              <div class="chart-container"><canvas id="densityAnalyticsChart"></canvas></div>
+            </div>
+          </div>
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title">Signal Performance (Avg Green Seconds)</h2></div>
+              <div class="chart-container"><canvas id="signalPerfChart"></canvas></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: DETECTION HISTORY -->
+      <section class="content-section" id="section-history">
+        <div class="panel-card mb-3">
+          <div class="panel-header">
+            <h2 class="panel-title"><i class="bi bi-collection-play me-2 text-cyan"></i>Detection Sessions</h2>
+            <button class="btn btn-sm btn-outline-light" id="refreshHistoryBtn"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-dark-custom mb-0">
+              <thead>
+                <tr>
+                  <th>Session Code</th>
+                  <th>Mode</th>
+                  <th>Source</th>
+                  <th>Model / Device</th>
+                  <th>Crossings</th>
+                  <th>Breakdown (C/M/B/T)</th>
+                  <th>Avg FPS</th>
+                  <th>Status</th>
+                  <th>Started</th>
+                </tr>
+              </thead>
+              <tbody id="sessionsHistoryBody">
+                <tr><td colspan="9" class="text-center text-secondary py-4">No detection sessions saved in database yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2 class="panel-title"><i class="bi bi-table me-2 text-cyan"></i>Stored Vehicle Crossings</h2>
+            <div class="d-flex gap-2">
+              <select class="form-select form-select-sm form-control-dark" id="historyCategoryFilter">
+                <option value="">All Categories</option>
+                <option value="car">Car</option>
+                <option value="motorcycle">Motorcycle</option>
+                <option value="bus">Bus</option>
+                <option value="truck">Truck</option>
+              </select>
+              <select class="form-select form-select-sm form-control-dark" id="historyModeFilter">
+                <option value="all">All Modes</option>
+                <option value="live">Live Only</option>
+                <option value="recorded">Recorded Only</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-dark-custom mb-0">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Track ID</th>
+                  <th>Category</th>
+                  <th>Confidence</th>
+                  <th>Direction</th>
+                  <th>Mode</th>
+                  <th>Camera Source</th>
+                  <th>Detected At</th>
+                </tr>
+              </thead>
+              <tbody id="allVehiclesBody">
+                <tr><td colspan="8" class="text-center text-secondary py-4">No vehicle crossings stored yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION: SETTINGS -->
+      <section class="content-section" id="section-settings">
+        <div class="row g-3">
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title"><i class="bi bi-geo-alt me-2 text-cyan"></i>Monitoring Location</h2></div>
+              <div class="mb-2">
+                <label class="form-label small">City</label>
+                <input type="text" class="form-control form-control-dark" id="setCity" value="{{ city_name }}" />
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">State</label>
+                <input type="text" class="form-control form-control-dark" id="setState" value="{{ state_name }}" />
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">Country</label>
+                <input type="text" class="form-control form-control-dark" id="setCountry" value="{{ country_name }}" />
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">Camera-Monitored Intersection Direction</label>
+                <select class="form-select form-control-dark" id="setMonitoredDir">
+                  <option value="North">North</option>
+                  <option value="East">East</option>
+                  <option value="South">South</option>
+                  <option value="West">West</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-6">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title"><i class="bi bi-cpu me-2 text-cyan"></i>AI Detection &amp; M1 Optimization</h2></div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small">Confidence Threshold</label>
+                  <input type="number" step="0.05" min="0.05" max="0.95" class="form-control form-control-dark" id="setConf" value="0.35" />
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">YOLO Image Size</label>
+                  <select class="form-select form-control-dark" id="setImgSize">
+                    <option value="320">320 (Fastest on M1)</option>
+                    <option value="480">480 (Balanced)</option>
+                    <option value="640" selected>640 (Standard)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row g-2 mb-2">
+                <div class="col-6">
+                  <label class="form-label small">Frame Skip</label>
+                  <input type="number" min="1" max="15" class="form-control form-control-dark" id="setFrameSkip" value="2" />
+                </div>
+                <div class="col-6">
+                  <label class="form-label small">Virtual Line Orientation</label>
+                  <select class="form-select form-control-dark" id="setLineOrient">
+                    <option value="horizontal">Horizontal</option>
+                    <option value="vertical">Vertical</option>
+                  </select>
+                </div>
+              </div>
+              <div class="mb-2">
+                <label class="form-label small">Virtual Line Position: <strong id="linePosVal">0.58</strong></label>
+                <input type="range" class="form-range" min="0.15" max="0.85" step="0.01" id="setLinePos" value="0.58" />
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-12">
+            <div class="panel-card">
+              <div class="panel-header"><h2 class="panel-title"><i class="bi bi-bar-chart-steps me-2 text-cyan"></i>Density Classification Thresholds (Vehicles in FOV)</h2></div>
+              <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                  <label class="form-label small">LOW Max Count</label>
+                  <input type="number" min="1" class="form-control form-control-dark" id="setLowMax" value="4" />
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small">MEDIUM Max Count</label>
+                  <input type="number" min="2" class="form-control form-control-dark" id="setMediumMax" value="10" />
+                </div>
+                <div class="col-md-3">
+                  <label class="form-label small">HIGH Max Count</label>
+                  <input type="number" min="3" class="form-control form-control-dark" id="setHighMax" value="18" />
+                </div>
+                <div class="col-md-3">
+                  <button class="btn btn-cyan w-100" id="saveSettingsBtn">
+                    <i class="bi bi-check2-circle me-1"></i>Save Settings
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

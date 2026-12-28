@@ -1,0 +1,38 @@
+# Environment and secrets
+.env
+*.local.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# macOS
+.DS_Store
+
+# Uploaded videos & temp frames
+uploads/*
+!uploads/.gitkeep
+
+# Optional downloaded weights (keep .gitkeep)
+ai/models/*.pt
+!ai/models/.gitkeep
+
+# Logs & reports
+*.log
+tmp/
+
+# Additional virtual environments
+.venv-1/
+.venv-2/
+
+# Vercel
+.vercel/
+
+# Test and temporary files
+.coverage
+htmlcov/
